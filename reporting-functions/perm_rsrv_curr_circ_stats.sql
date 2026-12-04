@@ -41,8 +41,8 @@ WITH
 			cl.id::TEXT AS course_listing_id,
 			coalesce(primary_instructors.primary_instructor_name, '') AS primary_instructor,
 			cl.jsonb->>'termId' AS cltid,
-			date((__start)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') AS cls_start,
-			date((__end)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') AS cls_end
+			date((cl.jsonb#>>'{metadata,createdDate}')::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') AS cls_start,
+			date((cl.__end)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') AS cls_end
 		FROM
 			folio_courses.coursereserves_courselistings cl
 		LEFT JOIN
@@ -58,7 +58,7 @@ WITH
 		WHERE
 			trms.term_id IS NOT NULL
 		ORDER BY
-			cl.id, cl.__start DESC
+			cl.id, cls_start DESC
 	),
 	crss AS (
 		SELECT
@@ -86,20 +86,20 @@ WITH
 			crr.id,
 			(crr.courselistingid)::TEXT AS clid,
 			CASE
-				WHEN crss.cls_start > date((sdate.__start)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') THEN crss.cls_start
-				ELSE date((sdate.__start)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific')
+				WHEN crss.cls_start > date((sdate.sd_start)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') THEN crss.cls_start
+				ELSE date((sdate.sd_start)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific')
 			END AS crr_start,
 			CASE
 				WHEN crss.cls_end < date((edate.__end)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') THEN crss.cls_end
 				ELSE date((edate.__end)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific')
 			END AS crr_end,
-			date((sdate.__start)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') AS crr_istart,
+			date((sdate.sd_start)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') AS crr_istart,
 			date((edate.__end)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') AS crr_iend,
 			left(crr.jsonb#>>'{copiedItem,title}', 80) AS item_title,
 			crr.jsonb#>>'{copiedItem,barcode}' AS item_barcode,
 			crr.jsonb->>'itemId' AS item_id,
 			crr.courselistingid AS item_clid,
-			sdate.__start AS crr_stime,
+			sdate.sd_start AS crr_stime,
 			edate.__end AS crr_etime,
 			CASE
 				WHEN i.jsonb#>>'{effectiveCallNumberComponents,callNumber}' IS NULL THEN crr.jsonb#>>'{copiedItem,callNumber}'
@@ -121,11 +121,11 @@ WITH
 		LEFT JOIN LATERAL
 			(SELECT DISTINCT ON (id)
 				id,
-				__start
+				date((jsonb#>>'{metadata,createdDate}')::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') AS sd_start
 			FROM
 				folio_courses.coursereserves_reserves
 			ORDER BY
-				id, __start ASC) sdate ON sdate.id = crr.id
+				id, sd_start ASC) sdate ON sdate.id = crr.id
 		LEFT JOIN
 			(SELECT DISTINCT ON (id)
 				id,
