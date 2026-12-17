@@ -17,8 +17,8 @@ RETURNS TABLE(
 	date_two date,
 	course_term text,
 	course_department text,
-	course_number text,
 	course_name text,
+	course_number text,
 	primary_instructor text,
 	checkout_count bigint,
 	item_title text,
@@ -60,8 +60,8 @@ WITH
 			cl.id::TEXT AS course_listing_id,
 			coalesce(primary_instructors.primary_instructor_name, '') AS primary_instructor,
 			cl.jsonb->>'termId' AS cltid,
-			date((__start)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') AS cls_start,
-			date((__end)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') AS cls_end
+			date((cl.jsonb#>>'{metadata,createdDate}')::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') AS cls_start,
+			date((cl.__end)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') AS cls_end
 		FROM
 			folio_courses.coursereserves_courselistings__ cl
 		LEFT JOIN
@@ -77,7 +77,7 @@ WITH
 		WHERE
 			trms.term_id IS NOT NULL
 		ORDER BY
-			cl.id, cl.__start DESC
+			cl.id, cl.__end DESC
 	),
 	crss AS (
 		SELECT
@@ -105,20 +105,20 @@ WITH
 			crr.id,
 			(crr.courselistingid)::TEXT AS clid,
 			CASE
-				WHEN crss.cls_start > date((sdate.__start)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') THEN crss.cls_start
-				ELSE date((sdate.__start)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific')
+				WHEN crss.cls_start > date((sdate.sd_start)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') THEN crss.cls_start
+				ELSE date((sdate.sd_start)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific')
 			END AS crr_start,
 			CASE
 				WHEN crss.cls_end < date((edate.__end)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') THEN crss.cls_end
 				ELSE date((edate.__end)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific')
 			END AS crr_end,
-			date((sdate.__start)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') AS crr_istart,
+			date((sdate.sd_start)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') AS crr_istart,
 			date((edate.__end)::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') AS crr_iend,
 			left(crr.jsonb#>>'{copiedItem,title}', 80) AS item_title,
 			crr.jsonb#>>'{copiedItem,barcode}' AS item_barcode,
 			crr.jsonb->>'itemId' AS item_id,
 			crr.courselistingid AS item_clid,
-			sdate.__start AS crr_stime,
+			sdate.sd_start AS crr_stime,
 			edate.__end AS crr_etime,
 			CASE
 				WHEN i.jsonb#>>'{effectiveCallNumberComponents,callNumber}' IS NULL THEN crr.jsonb#>>'{copiedItem,callNumber}'
@@ -141,12 +141,12 @@ WITH
 		LEFT JOIN LATERAL
 			(SELECT DISTINCT ON (id, courselistingid)
 				id,
-				__start,
+				date((jsonb#>>'{metadata,createdDate}')::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') AS sd_start,
 				courselistingid
 			FROM
 				folio_courses.coursereserves_reserves__
 			ORDER BY
-				id, courselistingid, __start ASC) sdate ON sdate.id = crr.id
+				id, courselistingid, sd_start ASC) sdate ON sdate.id = crr.id
 		LEFT JOIN
 			(SELECT DISTINCT ON (id, courselistingid)
 				id,
@@ -159,10 +159,10 @@ WITH
 		LEFT JOIN folio_inventory.item i ON i.id = (crr.jsonb->>'itemId')::UUID
 		WHERE
 			crss.clid IS NOT NULL
-			AND date(sdate.__start::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') <= udts.date_two
+			AND date(sdate.sd_start) <= udts.date_two
 			AND date(edate.__end::TIMESTAMPTZ AT TIME ZONE 'US/Pacific') >= udts.date_one
 		ORDER BY
-			crr.id, crr.courselistingid, crr.__start DESC
+			crr.id, crr.courselistingid, crr.__end DESC
 	),
 	lns AS (
 		SELECT
@@ -186,8 +186,8 @@ WITH
 		udts.date_two,
 		trms.course_term,
 		crss.course_department,
-		crss.course_number,
 		crss.course_name,
+		crss.course_number,
 		cls.primary_instructor,
 		coalesce(lns.ln_count, 0) AS checkout_count,
 		crr_items.item_title,
